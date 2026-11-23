@@ -75,6 +75,7 @@ function New-GtRequestUri {
     $resourcePath = $resourcePath -replace '^/+',''  # leading slashes would hide the version prefix and produce "v1.0//..."
     if ( $resourcePath -match '^beta/' -and $apiVersion -eq 'v1.0' ) { Write-Debug "Resource path indicates 'beta' version, but apiVersion is set to 'v1.0'. Overriding apiVersion to 'beta'."; $apiVersion = "beta" }
     $resourcePath = $resourcePath -replace '^(.*v1\.0|.*beta)/',''  # remove version prefix if included in the resourcePath
+    $resourcePath = $resourcePath -replace '#','%23'  # '#' (e.g. guest UPNs with #EXT#) would otherwise start a URI fragment and be dropped
 
     $query = @()
     if ( $filter )   { $query += "`$filter=" + [uri]::EscapeDataString($filter) }   # OData filter, supports expressions like eq, startswith()

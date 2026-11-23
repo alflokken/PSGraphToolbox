@@ -91,8 +91,14 @@ Describe 'isValidUserPrincipalName' {
         It 'Should return true for UPN with hyphen in domain' {
             'user@my-company.com' | isValidUserPrincipalName | Should -BeTrue
         }
+        It 'Should return true for guest UPN with #EXT#' {
+            'john_fabrikam.no#EXT#@contoso.onmicrosoft.com' | isValidUserPrincipalName | Should -BeTrue
+        }
     }
     Context 'Invalid UPNs' {
+        It 'Should return false for #EXT# without domain' {
+            'john#EXT#' | isValidUserPrincipalName | Should -BeFalse
+        }
         It 'Should return false for empty string' {
             '' | isValidUserPrincipalName | Should -BeFalse
         }

@@ -5,8 +5,8 @@ function Find-GtUser {
 
     .DESCRIPTION
     Finds users by displayName or exact UPN (beta endpoint).
-    - A string recognized as a UPN (see isValidUserPrincipalName) is matched exactly against userPrincipalName.
-    - Any other string, including guest #EXT# UPNs, is a displayName search ($search): it matches words in
+    - A string recognized as a UPN (including guest #EXT# UPNs, see isValidUserPrincipalName) is matched exactly against userPrincipalName.
+    - Any other string is a displayName search ($search): it matches words in
       displayName that start with the search string (e.g. 'john' matches 'John Doe' and 'Mary Johnson', not 'Littlejohn').
     Returns id, displayName, userPrincipalName, accountEnabled, mobilePhone, createdDateTime and
     lastPasswordChangeDateTime, plus any -AdditionalProperties.

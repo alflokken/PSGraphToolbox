@@ -9,7 +9,7 @@ function Get-IdFromInputObject {
 
     The value is classified as 'guid', 'upn' (see isValidUserPrincipalName) or, with -AllowRawString, 'string'.
     Throws for null/empty input, objects without id/userPrincipalName, and values that are neither a GUID nor
-    a recognized UPN (e.g. guest #EXT# UPNs or display names) unless -AllowRawString is used.
+    a recognized UPN (e.g. display names) unless -AllowRawString is used.
 
     .PARAMETER InputObject
     String (GUID/UPN) or object with id/userPrincipalName property. Accepts pipeline input.

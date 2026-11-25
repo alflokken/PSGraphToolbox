@@ -124,6 +124,48 @@ function Sync-GtGraphResourceDelta {
         if ( $changes ) { return ($changes -join "") }
         else { return $null }
     }
+
+    # helper to turn raw delta entities into state entities
+    function Merge-DeltaEntities {
+        <#
+        .SYNOPSIS
+        Merges raw delta entities into one clean entity per id.
+
+        .DESCRIPTION
+        Graph repeats an entity once per page of a large relationship (e.g. group members), each copy holding a different slice of members@delta.
+        Copies are merged by id: scalar properties take the last value, members@delta is resolved into 'members' (tombstones removed, unique by member id).
+        #>
+        param( [object[]]$Entity )
+
+        $merged = [ordered]@{}   # entity id -> merged entity
+        $relationships = @{}     # entity id -> relationship name -> (member id -> member)
+
+        foreach ( $item in $Entity ) {
+            $id = $item.id
+            if ( -not $merged.Contains($id) ) {
+                $merged[$id] = New-Object -TypeName PSObject
+                $relationships[$id] = @{}
+            }
+
+            foreach ( $prop in $item.PSObject.Properties.Name ) {
+                if ( $prop -notmatch '@delta$' ) {
+                    Add-Member -InputObject $merged[$id] -NotePropertyName $prop -NotePropertyValue $item.$prop -Force
+                    continue
+                }
+                $relName = $prop -replace '@delta$'
+                if ( -not $relationships[$id].ContainsKey($relName) ) { $relationships[$id][$relName] = @{} }
+                foreach ( $member in $item.$prop ) {
+                    if ( $member.'@removed' ) { $relationships[$id][$relName].Remove($member.id) }
+                    else                      { $relationships[$id][$relName][$member.id] = $member }
+                }
+            }
+        }
+
+        foreach ( $id in $merged.Keys ) {
+            foreach ( $relName in $relationships[$id].Keys ) { Add-Member -InputObject $merged[$id] -NotePropertyName $relName -NotePropertyValue @($relationships[$id][$relName].Values) }
+        }
+        return @($merged.Values)
+    }
     #endregion
 
     #region init
@@ -298,7 +340,7 @@ function Sync-GtGraphResourceDelta {
             }
             else { 
                 $changeType = "ADD"
-                $entityLookup.Add($changedEntity.id, $changedEntity)
+                $entityLookup.Add($changedEntity.id, (Merge-DeltaEntities -Entity $changedEntity))
                 Write-Debug "Added new entity to state"
             }
 
@@ -345,19 +387,8 @@ function Sync-GtGraphResourceDelta {
         # Filter out any @removed entities from initial sync response
         $deltaQueryResults.value = $deltaQueryResults.value | Where-Object { -not $_.'@removed' }
 
-        # Rename @delta properties to base names (e.g., members@delta → members)
-        # Also clean @removed markers and deduplicate by id
-        foreach ( $entity in $deltaQueryResults.value ) {
-            $entity.PSObject.Properties.Name | Where-Object { $_ -match "@delta$" } | ForEach-Object {
-                $baseName = $_ -replace '@delta$'
-                $cleanedValue = @($entity.$_ | Where-Object { -not $_.'@removed' } | Sort-Object -Property id -Unique)
-                $entity.PSObject.Properties.Remove($_)
-                Add-Member -InputObject $entity -NotePropertyName $baseName -NotePropertyValue $cleanedValue
-            }
-        }
-
-        # Build final state with unique entities (no previous state))
-        $updatedState.value = @($deltaQueryResults.value | Sort-Object -Property id -Unique)
+        # Build final state with unique entities (no previous state)
+        $updatedState.value = @(Merge-DeltaEntities -Entity $deltaQueryResults.value)
         $updatedState.dateRetrieved = $deltaQueryResults.dateRetrieved
         $updatedState.deltaLink = $deltaQueryResults.deltaLink
         Write-GtVerbose "Initial sync complete: $($updatedState.value.Count) items retrieved"

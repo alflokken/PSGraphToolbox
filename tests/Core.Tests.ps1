@@ -798,6 +798,72 @@ Describe 'Split-ArrayIntoChunks' {
 }
 #endregion
 
+#region Sync-GtGraphResourceDelta Tests
+Describe 'Sync-GtGraphResourceDelta' {
+    BeforeAll {
+        Mock Get-MgContext { return @{ TenantId = 'test-tenant' } } -ModuleName PsGraphToolbox
+    }
+
+    Context 'Full sync of an entity repeated across pages' {
+        It 'Should merge members@delta from every occurrence and drop tombstones' {
+            Mock Invoke-GtGraphRequest {
+                [PSCustomObject]@{
+                    dateRetrieved = '2026-01-01T00:00:00Z'
+                    deltaLink     = 'https://graph.microsoft.com/beta/groups/delta?$deltatoken=x'
+                    value         = @(
+                        [PSCustomObject]@{ id = 'g1'; displayName = 'G'; 'members@delta' = @(
+                            [PSCustomObject]@{ id = 'u1' }, [PSCustomObject]@{ id = 'u2' }, [PSCustomObject]@{ id = 'u3'; '@removed' = @{ reason = 'deleted' } }) }
+                        [PSCustomObject]@{ id = 'g1'; displayName = 'G'; 'members@delta' = @(
+                            [PSCustomObject]@{ id = 'u4' }, [PSCustomObject]@{ id = 'u5'; '@removed' = @{ reason = 'deleted' } }) }
+                    )
+                }
+            } -ModuleName PsGraphToolbox
+
+            $params = @{
+                ResourcePath     = 'beta/groups/delta'
+                SelectProperties = 'id,displayName,members'
+                StoragePath      = (Join-Path $TestDrive 'groupDeltaState.json')
+            }
+            $result = Sync-GtGraphResourceDelta @params
+            $result.CurrentState.value | Should -HaveCount 1
+            ($result.CurrentState.value[0].members.id | Sort-Object) | Should -Be @('u1', 'u2', 'u4')
+        }
+    }
+
+    Context 'Incremental sync adding a new entity' {
+        It 'Should resolve members@delta of the new entity into members' {
+            $params = @{
+                ResourcePath     = 'beta/groups/delta'
+                SelectProperties = 'id,displayName,members'
+                StoragePath      = (Join-Path $TestDrive 'incrementalState.json')
+            }
+            Mock Invoke-GtGraphRequest {
+                [PSCustomObject]@{
+                    dateRetrieved = '2026-01-01T00:00:00Z'
+                    deltaLink     = 'https://graph.microsoft.com/beta/groups/delta?$deltatoken=x'
+                    value         = @([PSCustomObject]@{ id = 'g0'; displayName = 'Existing' })
+                }
+            } -ModuleName PsGraphToolbox
+            $null = Sync-GtGraphResourceDelta @params
+
+            Mock Invoke-GtGraphRequest {
+                [PSCustomObject]@{
+                    dateRetrieved = '2026-01-02T00:00:00Z'
+                    deltaLink     = 'https://graph.microsoft.com/beta/groups/delta?$deltatoken=y'
+                    value         = @([PSCustomObject]@{ id = 'g1'; displayName = 'New'; 'members@delta' = @(
+                        [PSCustomObject]@{ id = 'u1' }, [PSCustomObject]@{ id = 'u2'; '@removed' = @{ reason = 'deleted' } }) })
+                }
+            } -ModuleName PsGraphToolbox
+            $result = Sync-GtGraphResourceDelta @params
+
+            $newGroup = $result.CurrentState.value | Where-Object id -eq 'g1'
+            $newGroup.members.id | Should -Be @('u1')
+            $newGroup.PSObject.Properties.Name | Should -Not -Contain 'members@delta'
+        }
+    }
+}
+#endregion
+
 AfterAll {
     # Cleanup - remove the module
     Remove-Module PsGraphToolbox -ErrorAction SilentlyContinue

@@ -8,6 +8,10 @@ function Get-GtUserReport {
     - Account status (only enabled accounts, unless -IncludeDisabledAccounts is used)
     - Sign-in activity (last successful, last interactive and last non-interactive sign-in, days since last successful sign-in)
     - Entra ID P1/P2 license (IsAadLicensed)
+    - Licenses: assigned licenses (direct and group-based) as one sorted string joined with "; ", shown as skuPartNumber
+      (e.g. ENTERPRISEPACK), or as Microsoft product name (e.g. Office 365 E3) with -ResolveLicenseNames.
+      Free and self-service licenses (e.g. FLOW_FREE, POWER_BI_STANDARD, viral trials) are hidden automatically: they are
+      the SKUs without a renewal date on any of their subscriptions (directory/subscriptions nextLifecycleDateTime).
     - Members: sync status (cloud-only vs hybrid), manager and organization details
     - Guests: invitation state, guest domain and sponsors
     - State, based on the last successful sign-in:
@@ -15,6 +19,8 @@ function Get-GtUserReport {
       recentlyInvited (guest with a pending invitation changed within -MonthsInactive months), disabled
 
     Requires scopes: User.Read.All, AuditLog.Read.All (for signInActivity).
+    Optional: LicenseAssignment.Read.All (license names, or Directory.Read.All), Organization.Read.All (hiding free licenses, or Directory.Read.All).
+    If a request fails a warning is shown: licenses are then shown as skuId and/or free licenses are not hidden.
 
     .PARAMETER UserType
     Filter by user type: Member or Guest. Defaults to Member.
@@ -25,11 +31,16 @@ function Get-GtUserReport {
     .PARAMETER IncludeDisabledAccounts
     Include disabled accounts (state 'disabled'). By default only enabled accounts are returned.
 
+    .PARAMETER ResolveLicenseNames
+    Show Microsoft product names (as in the Microsoft 365 admin center) in Licenses instead of skuPartNumber.
+    Downloads the "Product names and service plan identifiers for licensing" CSV from download.microsoft.com (internet access required).
+    The list can lag behind new SKUs; those fall back to skuPartNumber.
+
     .PARAMETER outputType
     Output format: PSObject or html. Defaults to html.
 
     .OUTPUTS
-    PSObject mode: array of flat user objects with id, displayName, userPrincipalName, accountEnabled, userType, state, IsAadLicensed,
+    PSObject mode: array of flat user objects with id, displayName, userPrincipalName, accountEnabled, userType, state, IsAadLicensed, Licenses,
     daysSinceSignIn, lastSuccessfulSignIn, lastInteractiveSignIn, lastNonInteractiveSignIn, createdDateTime, plus
     - Member: onPremisesSyncEnabled, manager (UPN), department, jobTitle, companyName, country
     - Guest: externalUserState, externalUserStateChangeDateTime, guestDomain, sponsors (UPN or displayName)
@@ -48,6 +59,10 @@ function Get-GtUserReport {
     Get-GtUserReport -IncludeDisabledAccounts -outputType PSObject
     Returns all member users, including disabled accounts, as PSObject for further processing.
 
+    .EXAMPLE
+    Get-GtUserReport -ResolveLicenseNames -outputType PSObject
+    Returns member users with licenses shown as Microsoft product names (e.g. Office 365 E5) instead of skuPartNumber.
+
     .LINK
     https://github.com/alflokken/PSGraphToolbox/blob/main/docs/reports/Get-GtUserReport.md
     #>
@@ -64,14 +79,37 @@ function Get-GtUserReport {
         [switch]$IncludeDisabledAccounts, #todo
 
         [Parameter()]
+        [switch]$ResolveLicenseNames,
+
+        [Parameter()]
         [ValidateSet("PSObject", "html")]
         [string]$outputType = "html"
     )
+
+    # GUID -> product name table with MS licensing CSV (first row wins on conflicts)
+    function ConvertTo-SkuNameTable {
+        <#
+        .SYNOPSIS
+        Builds a skuId to product name lookup from the Microsoft licensing CSV rows.
+
+        .PARAMETER Rows
+        Rows imported from the CSV, with GUID and Product_Display_Name columns.
+
+        .EXAMPLE
+        ConvertTo-SkuNameTable -Rows (Import-Csv -Path $path)
+        Returns a hashtable where $table["skuId"] is the product name.
+        #>
+        param ( [object[]]$Rows )
+        $table = @{}
+        foreach ( $row in $Rows ) { if ( $row.GUID -and -not $table.ContainsKey($row.GUID) ) { $table[$row.GUID] = $row.Product_Display_Name } }
+        return $table
+    }
+
     # build query params
     $userParams = @{
         resourcePath = "users"
         apiVersion   = "beta" # using beta to access signInActivity property
-        select       = "id,userPrincipalName,displayName,accountEnabled,assignedPlans,userType,createdDateTime,signInActivity,onPremisesSyncEnabled,onPremisesLastSyncDateTime,department,companyName,jobTitle,country,city"
+        select       = "id,userPrincipalName,displayName,accountEnabled,assignedPlans,assignedLicenses,userType,createdDateTime,signInActivity,onPremisesSyncEnabled,onPremisesLastSyncDateTime,department,companyName,jobTitle,country,city"
         expand       = "manager(`$select=userPrincipalName)"
         filter       = "userType eq '$UserType' and accountEnabled eq true"
         verbose      = $false
@@ -87,6 +125,40 @@ function Get-GtUserReport {
         Write-GtVerbose "Retrieving guest sponsors..."
         $sponsorHt = Invoke-GtGraphRequest -ResourcePath "users" -Select "id" -Filter "userType eq 'Guest'" -Expand "sponsors(`$select=userPrincipalName,displayName)" -Verbose:$false | ConvertTo-HashTable
     }
+
+    # [AI-GENERATED START] - license lookups
+    #region licenses
+    # skuId -> skuPartNumber
+    try { $skuById = Invoke-GtGraphRequest -ResourcePath "subscribedSkus" -Select "skuId,skuPartNumber" -Verbose:$false | ConvertTo-HashTable -keyProperty "skuId" }
+    catch { Write-Warning "Get-GtUserReport: subscribedSkus unavailable, licenses shown as skuId."; $skuById = @{} }
+
+    # free/self-service SKUs (e.g. FLOW_FREE, viral trials) have no renewal date on any of their subscriptions; hide them
+    $hiddenSkuIds = @{}
+    try {
+        $subscriptions = Invoke-GtGraphRequest -ResourcePath "directory/subscriptions" -Select "skuId,nextLifecycleDateTime" -Verbose:$false
+        $renewableSkuIds = @{}
+        foreach ( $subscription in $subscriptions ) { if ( $subscription.nextLifecycleDateTime ) { $renewableSkuIds[$subscription.skuId] = $true } }
+        foreach ( $subscription in $subscriptions ) { if ( -not $renewableSkuIds.ContainsKey($subscription.skuId) ) { $hiddenSkuIds[$subscription.skuId] = $true } }
+    }
+    catch { Write-Warning "Get-GtUserReport: subscriptions unavailable, free licenses are not hidden." }
+
+    # skuId -> product name (Microsoft licensing CSV)
+    $skuNameById = @{}
+    if ( $ResolveLicenseNames ) {
+        $csvUrl = "https://download.microsoft.com/download/e/3/e/e3e9faf2-f28b-490a-9ada-c6089a1fc5b0/Product%20names%20and%20service%20plan%20identifiers%20for%20licensing.csv"
+        $csvFile = New-TemporaryFile
+        $ProgressPreference = "SilentlyContinue" # progress bar slows down downloads in PowerShell 5.1
+        try {
+            Invoke-WebRequest -Uri $csvUrl -OutFile $csvFile.FullName -UseBasicParsing -Verbose:$false
+            $skuNameById = ConvertTo-SkuNameTable -Rows (Import-Csv -Path $csvFile.FullName)
+            if ( -not $skuNameById.Count ) { throw "no GUID/Product_Display_Name rows found" }
+        }
+        catch { Write-Warning "Get-GtUserReport: license names unavailable, using skuPartNumber ($csvUrl): $_" }
+        finally { Remove-Item -Path $csvFile.FullName -ErrorAction SilentlyContinue }
+    }
+    $licenseNameBySkuId = @{} # cache: skuId -> displayed name, or $null when hidden
+    #endregion licenses
+    # [AI-GENERATED END]
 
     # calculate inactive threshold
     $inactiveDate = (Get-Date).AddMonths(-$MonthsInactive)
@@ -112,6 +184,19 @@ function Get-GtUserReport {
 
         $daysSinceSignIn = if ( $user.signInActivity.lastSuccessfulSignInDateTime ) { [int]((Get-Date) - (Get-Date $user.signInActivity.lastSuccessfulSignInDateTime)).TotalDays } else { $null }
 
+        # [AI-GENERATED START] - licenses: product name or skuPartNumber (or skuId), minus hidden, sorted and joined
+        $licenseNames = foreach ( $license in $user.assignedLicenses ) {
+            $skuId = $license.skuId
+            if ( -not $licenseNameBySkuId.ContainsKey($skuId) ) {
+                $partNumber = $skuById[$skuId].skuPartNumber
+                $name = if ( $skuNameById[$skuId] ) { $skuNameById[$skuId] } elseif ( $partNumber ) { $partNumber } else { $skuId }
+                $licenseNameBySkuId[$skuId] = if ( $hiddenSkuIds.ContainsKey($skuId) ) { $null } else { $name }
+            }
+            if ( $licenseNameBySkuId[$skuId] ) { $licenseNameBySkuId[$skuId] }
+        }
+        $licenses = if ( $licenseNames ) { (@($licenseNames) | Sort-Object -Unique) -join "; " } else { "" }
+        # [AI-GENERATED END]
+
         # build flat object
         $obj = New-Object -TypeName PSObject
         if ( $outputType -eq "PSObject" ) { $obj | Add-Member -NotePropertyName id -NotePropertyValue $user.id }
@@ -121,6 +206,7 @@ function Get-GtUserReport {
         $obj | Add-Member -NotePropertyName userType -NotePropertyValue $user.userType
         $obj | Add-Member -NotePropertyName state -NotePropertyValue $state
         $obj | Add-Member -NotePropertyName IsAadLicensed -NotePropertyValue ([bool]$hasP1OrP2)    
+        $obj | Add-Member -NotePropertyName Licenses -NotePropertyValue $licenses
         $obj | Add-Member -NotePropertyName daysSinceSignIn -NotePropertyValue $daysSinceSignIn
         $obj | Add-Member -NotePropertyName lastSuccessfulSignIn -NotePropertyValue $user.signInActivity.lastSuccessfulSignInDateTime # last successful sign-in
         $obj | Add-Member -NotePropertyName lastInteractiveSignIn -NotePropertyValue $user.signInActivity.lastSignInDateTime # last interactive (success or failure)

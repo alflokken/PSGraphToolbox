@@ -140,7 +140,7 @@ Bootstrap-styled HTML reports with search, sorting, and pagination. To get objec
 
 | Report | Screenshot | Command | Description |
 |--------|:----------:|---------|-------------|
-| **Users** | [📷](docs/img/htmlReport_users.png) | `Get-GtUserReport` | Members or guests with sign-in activity, state, licensing and sponsors. Requires `User.Read.All`, `AuditLog.Read.All` |
+| **Users** | [📷](docs/img/htmlReport_users.png) | `Get-GtUserReport` | Members or guests with sign-in activity, state, licensing and sponsors. Requires `User.Read.All`, `AuditLog.Read.All`; optional `Directory.Read.All` for licenses |
 | **App Credentials** | [📷](docs/img/htmlReport_appCreds.png) | `Get-GtAppCredentialReport` | Secrets & certificates with expiry. Requires `Application.Read.All` |
 | **App Permissions** | [](docs/img/htmlReport_appPerms.png) | `Get-GtAppPermissionsReport` | Service principals with app role assignments, delegated grants and directory roles. Requires `Application.Read.All`, `Directory.Read.All` |
 | **Directory Roles** | [📷](docs/img/htmlReport_roles.png) | `Get-GtDirectoryRoleMemberReport` | Role assignments + PIM eligibility, with start/end dates. Requires `RoleManagement.Read.Directory` |

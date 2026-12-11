@@ -247,6 +247,46 @@ Describe 'Find-GtUser' -Tag 'Integration' {
 }
 #endregion
 
+#region Get-GtUserGroupMemberships Tests
+Describe 'Get-GtUserGroupMemberships' -Tag 'Integration' {
+
+    It 'Should return groups with id, displayName and groupType' {
+        $users = Invoke-GtGraphRequest -resourcePath "users" -select "id" -top 1 -PageLimit 1
+        if ($users.Count -eq 0) {
+            Set-ItResult -Skipped -Because "No users found in tenant"
+            return
+        }
+
+        $groups = @(Get-GtUserGroupMemberships -InputObject $users[0].id)
+        foreach ($group in $groups) {
+            $group.id | Should -Not -BeNullOrEmpty
+            $group.displayName | Should -Not -BeNullOrEmpty
+            $group.groupType | Should -BeIn @('Microsoft 365', 'Security', 'Mail-enabled security', 'Distribution')
+        }
+    }
+}
+#endregion
+
+#region Get-GtUserOwnedObjects Tests
+Describe 'Get-GtUserOwnedObjects' -Tag 'Integration' {
+
+    It 'Should return objects with id, displayName and a known type' {
+        $users = Invoke-GtGraphRequest -resourcePath "users" -select "id" -top 1 -PageLimit 1
+        if ($users.Count -eq 0) {
+            Set-ItResult -Skipped -Because "No users found in tenant"
+            return
+        }
+
+        $owned = @(Get-GtUserOwnedObjects -InputObject $users[0].id)
+        foreach ($object in $owned) {
+            $object.id | Should -Not -BeNullOrEmpty
+            $object.displayName | Should -Not -BeNullOrEmpty
+            $object.type | Should -BeIn @('application', 'servicePrincipal', 'group')
+        }
+    }
+}
+#endregion
+
 #region Find-GtGroup Tests
 Describe 'Find-GtGroup' -Tag 'Integration' {
     

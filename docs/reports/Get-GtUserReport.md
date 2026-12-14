@@ -14,7 +14,7 @@ Get a flat report of users or guests with sign-in activity.
 
 ```
 Get-GtUserReport [[-UserType] <String>] [[-MonthsInactive] <Int32>] [-IncludeDisabledAccounts]
- [[-outputType] <String>] [<CommonParameters>]
+ [-ResolveLicenseNames] [[-outputType] <String>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -22,6 +22,13 @@ Retrieves users or guests from Entra ID (beta endpoint, required for signInActiv
 - Account status (only enabled accounts, unless -IncludeDisabledAccounts is used)
 - Sign-in activity (last successful, last interactive and last non-interactive sign-in, days since last successful sign-in)
 - Entra ID P1/P2 license (IsAadLicensed)
+- Licenses: assigned licenses (direct and group-based) as one sorted string joined with "; ", shown as skuPartNumber
+  (e.g.
+ENTERPRISEPACK), or as Microsoft product name (e.g.
+Office 365 E3) with -ResolveLicenseNames.
+  Free and self-service licenses (e.g.
+FLOW_FREE, POWER_BI_STANDARD, viral trials) are hidden automatically: they are
+  the SKUs without a renewal date on any of their subscriptions (directory/subscriptions nextLifecycleDateTime).
 - Members: sync status (cloud-only vs hybrid), manager and organization details
 - Guests: invitation state, guest domain and sponsors
 - State, based on the last successful sign-in:
@@ -29,6 +36,8 @@ Retrieves users or guests from Entra ID (beta endpoint, required for signInActiv
   recentlyInvited (guest with a pending invitation changed within -MonthsInactive months), disabled
 
 Requires scopes: User.Read.All, AuditLog.Read.All (for signInActivity).
+Optional: LicenseAssignment.Read.All (license names, or Directory.Read.All), Organization.Read.All (hiding free licenses, or Directory.Read.All).
+If a request fails a warning is shown: licenses are then shown as skuId and/or free licenses are not hidden.
 
 ## EXAMPLES
 
@@ -52,6 +61,14 @@ Get-GtUserReport -IncludeDisabledAccounts -outputType PSObject
 ```
 
 Returns all member users, including disabled accounts, as PSObject for further processing.
+
+### EXAMPLE 4
+```
+Get-GtUserReport -ResolveLicenseNames -outputType PSObject
+```
+
+Returns member users with licenses shown as Microsoft product names (e.g.
+Office 365 E5) instead of skuPartNumber.
 
 ## PARAMETERS
 
@@ -103,6 +120,23 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -ResolveLicenseNames
+Show Microsoft product names (as in the Microsoft 365 admin center) in Licenses instead of skuPartNumber.
+Downloads the "Product names and service plan identifiers for licensing" CSV from download.microsoft.com (internet access required).
+The list can lag behind new SKUs; those fall back to skuPartNumber.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -outputType
 Output format: PSObject or html.
 Defaults to html.
@@ -126,7 +160,7 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 
 ## OUTPUTS
 
-### PSObject mode: array of flat user objects with id, displayName, userPrincipalName, accountEnabled, userType, state, IsAadLicensed,
+### PSObject mode: array of flat user objects with id, displayName, userPrincipalName, accountEnabled, userType, state, IsAadLicensed, Licenses,
 ### daysSinceSignIn, lastSuccessfulSignIn, lastInteractiveSignIn, lastNonInteractiveSignIn, createdDateTime, plus
 ### - Member: onPremisesSyncEnabled, manager (UPN), department, jobTitle, companyName, country
 ### - Guest: externalUserState, externalUserStateChangeDateTime, guestDomain, sponsors (UPN or displayName)

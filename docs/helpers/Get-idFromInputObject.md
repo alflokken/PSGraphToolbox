@@ -5,7 +5,7 @@ online version: https://github.com/alflokken/PSGraphToolbox/blob/main/docs/helpe
 schema: 2.0.0
 ---
 
-# Get-idFromInputObject
+# Get-IdFromInputObject
 
 ## SYNOPSIS
 Extract identifier from flexible input types.
@@ -13,7 +13,7 @@ Extract identifier from flexible input types.
 ## SYNTAX
 
 ```
-Get-idFromInputObject [-InputObject] <Object> [-objectIdOnly] [-AllowRawString] [<CommonParameters>]
+Get-IdFromInputObject [-InputObject] <Object> [-objectIdOnly] [-AllowRawString] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -24,27 +24,27 @@ or objects with 'id' or 'userPrincipalName' properties (id is used when both exi
 The value is classified as 'guid', 'upn' (see isValidUserPrincipalName) or, with -AllowRawString, 'string'.
 Throws for null/empty input, objects without id/userPrincipalName, and values that are neither a GUID nor
 a recognized UPN (e.g.
-guest #EXT# UPNs or display names) unless -AllowRawString is used.
+display names) unless -AllowRawString is used.
 
 ## EXAMPLES
 
 ### EXAMPLE 1
 ```
-Get-idFromInputObject "user@zavainc.com"
+Get-IdFromInputObject "user@zavainc.com"
 ```
 
 Returns an object with id 'user@zavainc.com' and type 'upn'.
 
 ### EXAMPLE 2
 ```
-$user | Get-idFromInputObject -objectIdOnly
+$user | Get-IdFromInputObject -objectIdOnly
 ```
 
 Returns the object ID of the piped user; throws if it is not a valid GUID.
 
 ### EXAMPLE 3
 ```
-Get-idFromInputObject "Sales Team" -AllowRawString
+Get-IdFromInputObject "Sales Team" -AllowRawString
 ```
 
 Returns an object with id 'Sales Team' and type 'string'.

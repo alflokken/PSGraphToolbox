@@ -72,7 +72,7 @@ function Remove-GtMembersFromGroup {
 
     # identify existing groupMembers
     Write-GtVerbose "Retrieving existing members of group '$($group.displayName)' ($groupId)..."
-    try { $existingMembers = Invoke-GtGraphRequest -resourcePath "groups/$groupId/members/microsoft.graph.user" -select "id,userPrincipalName" -top 999 -Verbose:$false }
+    try { $existingMembers = Invoke-GtGraphRequest -resourcePath "groups/$groupId/members" -select "id" -top 999 -Verbose:$false }
     catch { throw "Failed to retrieve existing group members for groupId '$groupId'. $_" }
 
     # determine members to remove or skip

@@ -73,7 +73,7 @@ function Add-GtMembersToGroup {
     if ( -not $skipMembershipCheck ) {
         # identify existing groupMembers - these must be skipped (as Graph API will error if adding existing members, even in batch)
         Write-GtVerbose "Retrieving existing members of group '$($group.displayName)' ($groupId)..." 
-        try { $existingMembers = Invoke-GtGraphRequest -resourcePath "groups/$groupId/members/microsoft.graph.user" -select "id,userPrincipalName" -top 999 -Verbose:$false }
+        try { $existingMembers = Invoke-GtGraphRequest -resourcePath "groups/$groupId/members" -select "id" -top 999 -Verbose:$false }
         catch { throw "Failed to retrieve existing group members for group '$($group.displayName)'. $_" }
 
         # determine members to add or skip

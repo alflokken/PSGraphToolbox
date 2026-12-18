@@ -5,7 +5,7 @@ function Get-GtAppPermissionsReport {
 
     .DESCRIPTION
     Lists service principals with app role assignments, delegated grants or directory roles, as an HTML report or raw objects.
-    Service principals without any of these are left out.
+    Service principals without any of these are left out. If none remain, a warning is written and no report is generated.
 
     Privilege classification:
     - Application permissions and delegated scopes are flagged isPrivileged when listed as High in the Zero Trust Assessment
@@ -47,7 +47,7 @@ function Get-GtAppPermissionsReport {
     - assignedRoles (id, displayName, isPrivileged)
     - hasPrivilegedApplicationPermissions, hasPrivilegedDelegatedPermissions, hasPrivilegedRoleAssignments, hasRoleAssignments
     - optional: appOwnerOrganization, servicePrincipalOwners, applicationRegistrationOwners, signInActivity
-    Default: nothing is returned; the HTML report is written (see description).
+    Default: nothing is returned; the HTML report is written (see description). With no matching service principals, -Raw returns an empty array and the HTML report is not written.
 
     .EXAMPLE
     Get-GtAppPermissionsReport
@@ -97,27 +97,27 @@ function Get-GtAppPermissionsReport {
         verbose      = $false
     }
     if ( $AdditionalServicePrincipalV1SelectProperties ) { $spnQueryParams.select = "$($spnQueryParams.select),$AdditionalServicePrincipalV1SelectProperties" }
-    $servicePrincipals = Invoke-GtGraphRequest @spnQueryParams
+    $servicePrincipals = @(Invoke-GtGraphRequest @spnQueryParams)
     Write-GtVerbose "retrieved $($servicePrincipals.Count) servicePrincipals"
 
     # expand query typically returns a maximum of 20 items for the expanded relationship and has no @odata.nextLink
     # resolve service principals with 20 or more app role assignments directly (batched)
-    $appRoleAssignmentRequests =  $serviceprincipals | where { $_.appRoleAssignments.count -ge 20 } | ForEach-Object {
+    # count with Measure-Object: appRoleAssignments can be $null and @($null).Count is 1
+    $appRoleAssignmentRequests = @($servicePrincipals | Where-Object { ($_.appRoleAssignments | Measure-Object).Count -ge 20 } | ForEach-Object {
         @{ id = $_.id; method = "GET"; url = "servicePrincipals/$($_.id)/appRoleAssignments?`$select=appRoleId,resourceId,resourceDisplayName,principalType" }
-    }
-    if ( $appRoleAssignmentRequests ) { 
-        Write-GtVerbose "resolving app role assignments for service principals with 20 or more assignments"
-        $appRoleAssignmentsById = Invoke-GtGraphBatchRequest -Requests $appRoleAssignmentRequests -Verbose:$false 
-    }
+    })
+    Write-GtVerbose "resolving app role assignments for $($appRoleAssignmentRequests.Count) service principals with 20 or more assignments"
+    $appRoleAssignmentsById = Invoke-GtGraphBatchRequest -Requests $appRoleAssignmentRequests -Verbose:$false
+    # failed or 404 requests are missing keys; those service principals keep the (possibly truncated) expanded list
+    $missingAppRoleAssignmentCount = @($appRoleAssignmentRequests | Where-Object { -not $appRoleAssignmentsById.ContainsKey($_.id) }).Count
+    if ( $missingAppRoleAssignmentCount -gt 0 ) { Write-Warning "Get-GtAppPermissionsReport: app role assignments could not be retrieved for $missingAppRoleAssignmentCount service principal(s); the list may be truncated to 20 assignments." }
 
     Write-GtVerbose 'fetching oauth2 permission grants'
     $oauth2PermissionGrants = Invoke-GtGraphRequest -resourcePath "oauth2PermissionGrants" -select "clientId,consentType,principalId,resourceId,scope" -PageLimit 999 -Verbose:$false
 
     $uniqueOauth2PrincipalIds = $oauth2PermissionGrants | Where-Object { $_.consentType -eq 'Principal' } | Select-Object -ExpandProperty principalId | Sort-Object -Unique
     Write-GtVerbose "resolving assigned oauth2 principal displayNames"
-    if ( $uniqueOauth2PrincipalIds ) {
-        $principalsById = Get-GtGraphDirectoryObjectsByIds -Type user -Ids $uniqueOauth2PrincipalIds -Verbose:$false | ConvertTo-HashTable
-    }
+    $principalsById = Get-GtGraphDirectoryObjectsByIds -Type user -Ids $uniqueOauth2PrincipalIds -Verbose:$false | ConvertTo-HashTable
 
     Write-GtVerbose 'fetching directory roleDefinitions and roleAssignments'
     try { 
@@ -131,9 +131,9 @@ function Get-GtAppPermissionsReport {
     # owners
     if ( $IncludeOwners ) {
         Write-GtVerbose 'fetching owners for all service principals and applications'
-        try { $ownersByServicePrincipalId = Invoke-GtGraphRequest -resourcePath "servicePrincipals" -select "id" -expand 'owners($select=id,displayName)' -Verbose:$false | ConvertTo-HashTable -keyProperty "id" }
+        try { $ownersByServicePrincipalId = Invoke-GtGraphRequest -resourcePath "servicePrincipals" -select "id" -expand 'owners($select=id,displayName)' -Verbose:$false -PageLimit 999 | ConvertTo-HashTable -keyProperty "id" }
         catch { Write-Warning "Get-GtAppPermissionsReport: owners for service principals unavailable."; $ownersByServicePrincipalId = @{} }
-        try { $applicationOwnersByAppId = Invoke-GtGraphRequest -ResourcePath "applications" -select "id,appId" -Expand  'owners($select=id,displayName)' -Verbose:$false | ConvertTo-HashTable -keyProperty "appid" }
+        try { $applicationOwnersByAppId = Invoke-GtGraphRequest -ResourcePath "applications" -select "id,appId" -Expand  'owners($select=id,displayName)' -Verbose:$false -PageLimit 999 | ConvertTo-HashTable -keyProperty "appid" }
         catch { Write-Warning "Get-GtAppPermissionsReport: owners for applications unavailable."; $applicationOwnersByAppId = @{} }
     }
     
@@ -222,7 +222,9 @@ function Get-GtAppPermissionsReport {
     foreach ( $servicePrincipal in $servicePrincipals ) {
         foreach ( $assignment in $servicePrincipal.appRoleAssignments ) {
             $permissionName = $null
-            try { $permissionName = $appRolesByResource[$assignment.resourceId][$assignment.appRoleId].value } catch { }
+            $resourceAppRoles = $appRolesByResource[[string]$assignment.resourceId]
+            if ( $resourceAppRoles -and $resourceAppRoles.ContainsKey([string]$assignment.appRoleId) ) { $permissionName = $resourceAppRoles[[string]$assignment.appRoleId].value }
+            else { Write-Debug "App role $($assignment.appRoleId) not found on resource $($assignment.resourceId) for service principal $($servicePrincipal.id)" }
             $assignment | Add-Member -NotePropertyName permissionName -NotePropertyValue $permissionName
         }
     }
@@ -232,8 +234,8 @@ function Get-GtAppPermissionsReport {
     foreach ( $servicePrincipal in $servicePrincipals ) {
         
         # update servicePrincipals array with newly retrieved app role assignments
-        if ( $appRoleAssignmentsById[$servicePrincipal.id] ) {
-            Write-Debug "Updating app role assignments for service principal $($servicePrincipal.id) had $($servicePrincipal.appRoleAssignments.count) assignments, now has $($appRoleAssignmentsById[$servicePrincipal.id].count) assignments"
+        if ( $appRoleAssignmentsById.ContainsKey($servicePrincipal.id) ) {
+            Write-Debug "Updating app role assignments for service principal $($servicePrincipal.id) had $(($servicePrincipal.appRoleAssignments | Measure-Object).Count) assignments, now has $(($appRoleAssignmentsById[$servicePrincipal.id] | Measure-Object).Count) assignments"
             $servicePrincipal.appRoleAssignments = $appRoleAssignmentsById[$servicePrincipal.id]
         }
 
@@ -241,8 +243,10 @@ function Get-GtAppPermissionsReport {
         $assignedRoles = @()
         foreach ( $roleAssignment in $allRoleAssignmentsByPrincipalId[$servicePrincipal.id] ) { 
             Write-Debug "Processing role assignment for principal ID $($servicePrincipal.id) and role definition ID $($roleAssignment.roleDefinitionId)"
-            $roleDefinition = $roleDefinitionsById[$roleAssignment.roleDefinitionId] | Select-Object id, displayName, isPrivileged
-            $assignedRoles += $roleDefinition
+            $roleDefinition = $roleDefinitionsById[$roleAssignment.roleDefinitionId]
+            # skip unknown role definitions, a $null entry would be counted as an assigned role
+            if ( $roleDefinition ) { $assignedRoles += $roleDefinition | Select-Object id, displayName, isPrivileged }
+            else { Write-Debug "Role definition $($roleAssignment.roleDefinitionId) not found for principal $($servicePrincipal.id)" }
         }
         $servicePrincipal | Add-Member -NotePropertyName assignedRoles -NotePropertyValue $assignedRoles
         $servicePrincipal | Add-Member -NotePropertyName hasPrivilegedRoleAssignments -NotePropertyValue ([bool]($assignedRoles | Where-Object isPrivileged))
@@ -250,23 +254,27 @@ function Get-GtAppPermissionsReport {
         $servicePrincipal | Add-Member -NotePropertyName hasRoleAssignments -NotePropertyValue ([bool]($assignedRoles))
         $servicePrincipal | Add-Member -NotePropertyName oauth2PermissionGrants -NotePropertyValue $grantsByClient[$servicePrincipal.id]
     }
-    $servicePrincipals = $servicePrincipals | where-Object { $_.appRoleAssignments.Count -gt 0 -or $_.oauth2PermissionGrants.Count -gt 0 -or $_.assignedRoles.Count -gt 0 }
+    # count with Measure-Object: properties can be $null (or a single object) and @($null).Count is 1
+    $servicePrincipals = @($servicePrincipals | where-Object { ($_.appRoleAssignments | Measure-Object).Count -gt 0 -or ($_.oauth2PermissionGrants | Measure-Object).Count -gt 0 -or ($_.assignedRoles | Measure-Object).Count -gt 0 })
     Write-GtVerbose "working with $($servicePrincipals.Count) service principals after filtering by privilege"
+    if ( $servicePrincipals.Count -eq 0 ) {
+        Write-Warning "Get-GtAppPermissionsReport: no service principals with app role assignments, delegated grants or directory roles."
+        if ( $Raw ) { return @() }
+        return
+    }
     #endregion add permissions and filter servicePrincipals by privilege
 
     #region resolve tenantInformation filtered servicePrincipals
     if ( $IncludeAppOwnerOrganization ) {
-        $tenantInformationByOrgId = @{}
         $uniqueOrgIds = $servicePrincipals | ForEach-Object { $_.appOwnerOrganizationId } | Where-Object { $_ } | Sort-Object -Unique
-        $OrgIdRequests = $uniqueOrgIds | ForEach-Object {
+        # @() so .Count is the number of requests (a single hashtable would count its keys)
+        $OrgIdRequests = @($uniqueOrgIds | ForEach-Object {
             @{ id = $_; method = "GET"; url = "tenantRelationships/findTenantInformationByTenantId(tenantId='$($_)')" }
-        }
-        if ( $OrgIdRequests ) { 
-            Write-GtVerbose "resolving appOwnerOrganization information for $($servicePrincipals.Count) service principals from $($uniqueOrgIds.Count) unique organizations"
-            # 404 (unknown tenant) warnings are expected; other failures (e.g. 403 without CrossTenantInformation.ReadBasic.All) arrive as errors
-            $tenantInformationByOrgId = Invoke-GtGraphBatchRequest -Requests $OrgIdRequests -Verbose:$false -WarningAction SilentlyContinue -ErrorAction SilentlyContinue -ErrorVariable orgErrors
-            if ( $orgErrors ) { Write-Warning "Get-GtAppPermissionsReport: appOwnerOrganization unavailable for $(@($orgErrors).Count) of $(@($OrgIdRequests).Count) organization(s): $($orgErrors[0].Exception.Message)" }
-        }
+        })
+        Write-GtVerbose "resolving appOwnerOrganization information for $($servicePrincipals.Count) service principals from $($OrgIdRequests.Count) unique organizations"
+        # 404 (unknown tenant) warnings are expected; other failures (e.g. 403 without CrossTenantInformation.ReadBasic.All) arrive as errors
+        $tenantInformationByOrgId = Invoke-GtGraphBatchRequest -Requests $OrgIdRequests -Verbose:$false -WarningAction SilentlyContinue -ErrorAction SilentlyContinue -ErrorVariable orgErrors
+        if ( $orgErrors ) { Write-Warning "Get-GtAppPermissionsReport: appOwnerOrganization unavailable for $(@($orgErrors).Count) of $($OrgIdRequests.Count) organization(s): $($orgErrors[0].Exception.Message)" }
     }
     #endregion resolve tenantInformation filtered servicePrincipals
 

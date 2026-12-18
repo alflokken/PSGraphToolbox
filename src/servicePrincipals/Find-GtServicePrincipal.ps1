@@ -110,12 +110,9 @@ function Find-GtServicePrincipal {
     foreach ( $resourceId in $grantResourceIds.Keys ) {
         if ( -not $roleResourceIds.ContainsKey($resourceId) ) { $resourceRequests += @{ id = $resourceId; method = "GET"; url = "servicePrincipals/${resourceId}?`$select=id,displayName" } }
     }
-    $resourcesById = @{}
-    if ( $resourceRequests ) {
-        Write-GtVerbose "Resolving permission names from $($resourceRequests.Count) resource service principal(s)"
-        # a deleted resource (orphaned grant) returns 404, those fall back to the raw id
-        $resourcesById = Invoke-GtGraphBatchRequest -Requests $resourceRequests -Verbose:$false -WarningAction SilentlyContinue
-    }
+    Write-GtVerbose "Resolving permission names from $($resourceRequests.Count) resource service principal(s)"
+    # a deleted resource (orphaned grant) returns 404, those fall back to the raw id
+    $resourcesById = Invoke-GtGraphBatchRequest -Requests $resourceRequests -Verbose:$false -WarningAction SilentlyContinue
 
     # Sign-in activity (filter is only supported on the beta endpoint, hence a separate batch)
     $signInResponses = @{}

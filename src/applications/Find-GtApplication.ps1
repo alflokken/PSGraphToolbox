@@ -121,18 +121,16 @@ function Find-GtApplication {
     $resourceNames = @{}
     $scopeMaps = @{}
     $roleMaps = @{}
-    if ( $resourceRequests ) {
-        Write-GtVerbose "Resolving permission names from $($resourceRequests.Count) resource application(s)"
-        # a deleted resource app returns 404, those fall back to the raw id
-        $resourceResponses = Invoke-GtGraphBatchRequest -Requests $resourceRequests -Verbose:$false -WarningAction SilentlyContinue
-        foreach ( $resourceAppId in $resourceResponses.Keys ) {
-            $resource = $resourceResponses[$resourceAppId]
-            $resourceNames[$resourceAppId] = $resource.displayName -replace '\s', ''
-            $scopeMap = @{}; foreach ( $s in $resource.oauth2PermissionScopes ) { $scopeMap[[string]$s.id] = $s.value }
-            $roleMap  = @{}; foreach ( $r in $resource.appRoles ) { $roleMap[[string]$r.id] = $r.value }
-            $scopeMaps[$resourceAppId] = $scopeMap
-            $roleMaps[$resourceAppId] = $roleMap
-        }
+    Write-GtVerbose "Resolving permission names from $($resourceRequests.Count) resource application(s)"
+    # a deleted resource app returns 404, those fall back to the raw id
+    $resourceResponses = Invoke-GtGraphBatchRequest -Requests $resourceRequests -Verbose:$false -WarningAction SilentlyContinue
+    foreach ( $resourceAppId in $resourceResponses.Keys ) {
+        $resource = $resourceResponses[$resourceAppId]
+        $resourceNames[$resourceAppId] = $resource.displayName -replace '\s', ''
+        $scopeMap = @{}; foreach ( $s in $resource.oauth2PermissionScopes ) { $scopeMap[[string]$s.id] = $s.value }
+        $roleMap  = @{}; foreach ( $r in $resource.appRoles ) { $roleMap[[string]$r.id] = $r.value }
+        $scopeMaps[$resourceAppId] = $scopeMap
+        $roleMaps[$resourceAppId] = $roleMap
     }
 
     $extraProperties = @()

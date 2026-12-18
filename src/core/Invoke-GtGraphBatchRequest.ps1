@@ -23,12 +23,15 @@ function Invoke-GtGraphBatchRequest {
     Collection responses with @odata.nextLink are paged: the remaining pages are fetched with Invoke-GtGraphRequest
     (one request at a time, outside the batch), up to -PageLimit pages per request.
 
+    Empty or $null -Requests is accepted and returns an empty hashtable without calling Graph, so callers do not
+    need to guard the call and can index the result safely.
+
     Requires scopes: Varies by request.
 
     .PARAMETER Requests
     An array of request objects to be sent in batches. Each must contain 'id' (unique), 'method' and 'url'
     (relative to the API version, without a leading slash, e.g. "users/{id}"). An optional 'headers' hashtable is
-    sent with the request and reused when following nextLinks.
+    sent with the request and reused when following nextLinks. Empty or $null returns an empty hashtable.
 
     .PARAMETER BatchSize
     The number of requests to include in each batch (default is 20, the Graph maximum).
@@ -45,8 +48,8 @@ function Invoke-GtGraphBatchRequest {
 
     .OUTPUTS
     Hashtable keyed by request id. Each value is the response body's 'value' collection (all retrieved pages combined)
-    or, for single resources, the response body itself. Requests that returned 404 or failed are missing; failures are
-    reported as non-terminating errors (see DESCRIPTION).
+    or, for single resources, the response body itself. Requests that returned 404 or failed are missing (use .ContainsKey);
+    failures are reported as non-terminating errors (see DESCRIPTION). Empty or $null -Requests returns an empty hashtable.
 
     .EXAMPLE
     $Requests = @(
@@ -97,6 +100,8 @@ function Invoke-GtGraphBatchRequest {
     .NOTES
     Pages after the first are fetched one request at a time (not batched). If a later page fails, that request is reported as failed and left out.
     Delta queries (@odata.deltaLink) are not supported in batch requests; use Sync-GtGraphResourceDelta or Invoke-GtGraphRequest.
+    Deliberate behavior: -Requests accepts empty and $null input (returns @{}), so a bug that produces an empty request list
+    (e.g. a typo in a filter) no longer fails with a parameter binding error. Check for missing keys in the result if that matters.
 
     .LINK
     https://github.com/alflokken/PSGraphToolbox/blob/main/docs/core/Invoke-GtGraphBatchRequest.md
@@ -104,6 +109,8 @@ function Invoke-GtGraphBatchRequest {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
+        [AllowNull()]
+        [AllowEmptyCollection()]
         [array]$Requests,
         [int]$BatchSize = 20,
         [int]$MaxRetries = 10,
@@ -112,6 +119,13 @@ function Invoke-GtGraphBatchRequest {
         [int]$PageLimit = 100
     )
     # polly on .net would be nice...
+
+    # Empty or $null input returns @{} (@() + $null would give a one-element array)
+    $Requests = @($Requests | Where-Object { $_ })
+    if ( $Requests.Count -eq 0 ) {
+        Write-GtVerbose "Invoke-GtGraphBatchRequest: no requests, returning an empty result"
+        return @{}
+    }
 
     # init
     $allResponses = @{}

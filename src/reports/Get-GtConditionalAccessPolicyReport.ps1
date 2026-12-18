@@ -61,11 +61,11 @@ function Get-GtConditionalAccessPolicyReport {
 
     # resolve unique group ids (GUID)
     [array]$groupIds = @($caPolicies.conditions.users.includeGroups) + @($caPolicies.conditions.users.excludeGroups) | Sort-Object -Unique | Where-Object { isValidGuid $_ }   
-    if ( $groupIds ) { $groupIdCollection = Get-GtGraphDirectoryObjectsByIds -ids $groupIds -type group | ConvertTo-HashTable -keyProperty id }
+    $groupIdCollection = Get-GtGraphDirectoryObjectsByIds -ids $groupIds -type group | ConvertTo-HashTable -keyProperty id
 
     # resolve unique user ids (GUID)
     [array]$userIds = @($caPolicies.conditions.users.includeUsers) + @($caPolicies.conditions.users.excludeUsers) | Sort-Object -Unique  | Where-Object { isValidGuid $_}
-    if ( $userIds ) { $userIdCollection = Get-GtGraphDirectoryObjectsByIds -ids $userIds -type user | ConvertTo-HashTable -keyProperty id }
+    $userIdCollection = Get-GtGraphDirectoryObjectsByIds -ids $userIds -type user | ConvertTo-HashTable -keyProperty id
 
     # resolve roleIds (use directoryRoleTemplates to get all roles, not just activated ones)
     if ( $caPolicies.conditions.users.includeRoles -or $caPolicies.conditions.users.excludeRoles ) { 
@@ -129,7 +129,7 @@ function Get-GtConditionalAccessPolicyReport {
                 url = "servicePrincipals/$($_)?`$select=displayName"
             }
         }
-        if ( $spnRequests ) { $spnCollection = Invoke-GtGraphBatchRequest -requests $spnRequests }
+        $spnCollection = Invoke-GtGraphBatchRequest -requests $spnRequests
     }
 
     # Build role lookup hashtable (CA policies reference roles by roleTemplateId which equals id in directoryRoleTemplates)

@@ -32,8 +32,7 @@ function Get-GtDirectoryRecommendations {
     $impactedResourceRequests = $directoryRecommendations | Where-Object { $_.status -eq 'active' -and (isValidGuid ($_.id -split '_')[0])} | Foreach-Object {
         @{ id = $_.id; method = "GET"; url = "directory/recommendations/$($_.id)/impactedResources" }
     }
-    $impactedResourceById = @{}
-    if ( $impactedResourceRequests ) { $impactedResourceById = Invoke-GtGraphBatchRequest -Requests $impactedResourceRequests -ApiVersion beta }
+    $impactedResourceById = Invoke-GtGraphBatchRequest -Requests $impactedResourceRequests -ApiVersion beta
 
     foreach ( $rec in $directoryRecommendations ) {
         $impactedResources = $impactedResourceById[$rec.id]

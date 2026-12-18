@@ -62,25 +62,19 @@ $text -replace "&","&amp;" -replace "<","&lt;" -replace ">","&gt;"
 
 ## ⚠️ AI-Generated Code Marking
 
-**Mark ALL AI-generated code clearly**, naming the model used (see existing files, e.g. `Get-GtAgentIdentities`, `Export-GtHtmlReport`, `removeObjectIds`).
+**Mark ALL AI-generated code clearly**, naming the model and version used (see existing files, e.g. `Get-GtAgentIdentities`, `Export-GtHtmlReport`, `removeObjectIds`).
 
 ```powershell
 # Entire function (inside comment-based help)
 <#
 .DESCRIPTION
-[AI-GENERATED] This function was generated using Claude Opus 4.8.
+[AI-GENERATED] This function was generated using {MODEL/VERSION}.
 
 Retrieves ...
 Requires scopes: User.Read.All.
 #>
 
-# Code block
-# [AI-GENERATED START] - Batch processing logic
-$chunks = Split-ArrayIntoChunks -Enumerable $items -ChunkSize 20
-# [AI-GENERATED END]
 
-# Inline / small nested function
-# [AI-GENERATED] returns a copy of the object tree without 'id' / '*Id' properties
 ```
 
 Test files carry a header: `[AI-GENERATED] This file was generated using Claude Opus 4.5.`
@@ -91,9 +85,9 @@ Test files carry a header: `[AI-GENERATED] This file was generated using Claude 
 
 ### Core (`src/core/`)
 - **`Invoke-GtGraphRequest`** - GET wrapper around `Invoke-MgGraphRequest`: auto-connect, auto-pagination, OData parameters, ConsistencyLevel header, delta support, UTC -> local dateTime conversion
-- **`Invoke-GtGraphBatchRequest`** - `$batch` processor (20/batch), retries on 429 using `retry-after`, returns a **hashtable keyed by request `id`**. Uses `Invoke-GtGraphSingleBatchRequest` (one batch call) internally
+- **`Invoke-GtGraphBatchRequest`** - `$batch` processor (20/batch), retries on 429 using `retry-after`, returns a **hashtable keyed by request `id`** (`@{}` for empty/`$null` requests). Uses `Invoke-GtGraphSingleBatchRequest` (one batch call) internally
 - **`Sync-GtGraphResourceDelta`** - delta sync with persisted state (storage providers in `core/helpers/storageProviders/`)
-- **`Get-GtGraphDirectoryObjectsByIds`** - bulk `getByIds` resolver (chunks of 1000). *Note: the file is named `Get-GtGraphDirectoryObjectByIds.ps1`, the function has `Objects`.*
+- **`Get-GtGraphDirectoryObjectsByIds`** - bulk `getByIds` resolver (chunks of 1000; empty/`$null` `-Ids` return nothing without a Graph call). *Note: the file is named `Get-GtGraphDirectoryObjectByIds.ps1`, the function has `Objects`.*
 
 ### Helpers (`src/core/helpers/`) - all exported, used by every function
 - **`Get-idFromInputObject`** (alias **`idFromInputObject`**) - normalizes UPN/GUID/object to `@{ id; type }` (`guid`/`upn`/`string`); `-objectIdOnly` requires a GUID, `-AllowRawString` allows display names
@@ -197,7 +191,7 @@ $requests = $ids | ForEach-Object {
 $results = Invoke-GtGraphBatchRequest -Requests $requests -ApiVersion v1.0
 $results[$someId]   # hashtable keyed by request id; value is the response body (or .value)
 ```
-Use batching for multiple per-object calls (relationships such as owners/sponsors, auth methods). `select` is not supported on directoryObject relationship URLs.
+Use batching for multiple per-object calls (relationships such as owners/sponsors, auth methods). `select` is not supported on directoryObject relationship URLs. An empty or `$null` `-Requests` returns `@{}`, so no guard is needed and `$results[$id]` is always safe; 404/failed requests are missing keys (use `.ContainsKey`).
 
 ### 5. Mutating Functions: -WhatIf / -Confirm (CLM-safe)
 Destructive functions implement their own preview and confirmation (no `ShouldProcess`):
@@ -230,6 +224,7 @@ Report functions in `src/reports/` return **either** objects **or** an HTML repo
 - HTML via `Export-GtHtmlReport -InputObject ... -ReportTitle ... -TitleProperty ... -Path ".\PSGraphToolbox_<Name>_$(Get-Date -Format 'yyyyMMdd_HHmmss').html"`.
 - Fetch optional/privileged data in `try/catch` and degrade with `Write-Warning "<Function>: <thing> unavailable."` plus an empty hashtable, rather than failing the whole report.
 - Resolve IDs to names in bulk (`Get-GtGraphDirectoryObjectsByIds` -> `ConvertTo-HashTable`) instead of per-object calls.
+- Lookups and counts: only default a lookup (`$x = @{}`) when it is read outside the branch that assigns it, and put the default on the line directly before the `if`; prefer calling tolerant functions (empty input returns `@{}`) unconditionally. Wrap collections in `@()` before `.Count`, count possibly-`$null` properties with `($x | Measure-Object).Count` (`@($null).Count` is 1), skip missing lookups instead of adding `$null`, and return an empty result with `Write-Warning` instead of exporting an empty report. Example: `Get-GtAppPermissionsReport` and its tests in `Core.Tests.ps1`.
 
 ### 7. Lookup Tables
 Convert arrays to hashtables with `ConvertTo-HashTable -keyProperty "id"` for O(1) joins instead of `Where-Object` in loops.

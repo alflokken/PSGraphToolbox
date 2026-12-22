@@ -1,6 +1,6 @@
 # tests
 
-Pester 5 tests for PSGraphToolbox. Every test asserts an outcome that can fail, the suite runs offline in about 20 seconds on Windows PowerShell 5.1 and PowerShell 7, and the riskiest code (functions that change tenant state, delta sync, request building) is covered. `utils\build.ps1` runs the offline suite before it creates the package (`-RunIntegration` adds the live tests).
+Tests have been AI-Generated. Pester 5 tests for PSGraphToolbox. Every test asserts an outcome that can fail, the suite runs offline in about 20 seconds on Windows PowerShell 5.1 and PowerShell 7, and the riskiest code (functions that change tenant state, delta sync, request building) is covered. `utils\build.ps1` runs the offline suite before it creates the package (`-RunIntegration` adds the live tests).
 
 ## How to run (quick start)
 

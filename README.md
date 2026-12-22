@@ -410,4 +410,4 @@ This is a personal toolkit shared publicly. Contributions are welcome, with real
 
 ---
 
-<sub>**AI Disclaimer**<br> Help files are auto-generated. Some code may be AI-assisted. `Export-GtHtmlReport` is fully AI-generated as noted in its help file. The logo is also AI-generated (obviously).</sub>
+<sub>**AI Disclaimer**<br> Inline help documentation and tests are AI-Generated. Code may be AI-assisted. `Export-GtHtmlReport` is fully AI-generated, as documented in its help file. The logo is also AI-generated.</sub>

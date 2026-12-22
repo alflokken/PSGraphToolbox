@@ -406,7 +406,7 @@ This is a personal toolkit shared publicly. Contributions are welcome, with real
 
 - **Bugs** - Addressed based on severity and personal availability
 - **Feature requests** - May not align with my needs. Fork and customize as needed.
-- **Pull requests** - Follow patterns in [.github/copilot-instructions.md](.github/copilot-instructions.md)
+- **Pull requests** - Follow patterns in [.github/copilot-instructions.md](.github/copilot-instructions.md). Run the tests first (`.\tests\Invoke-Tests.ps1 -BuildFromSource`, about 20 seconds, no Graph connection needed); a new function needs tests. See [tests/README.md](tests/README.md).
 
 ---
 

@@ -8,15 +8,26 @@
 
     Only top-level functions (no indentation) are exported.
 
+    After the build the offline test suite (tests\Invoke-Tests.ps1) runs against the new module. A failing test stops
+    the build before the package is created. The live integration tests need a tenant and only run with -RunIntegration.
+
 .PARAMETER ModuleVersion
     Version number for the module manifest (e.g., "1.0.0").
 
+.PARAMETER RunIntegration
+    Also run the live, read-only integration tests (connects to Microsoft Graph if not connected).
+
 .EXAMPLE
     .\build.ps1 -ModuleVersion "1.0.0"
+
+.EXAMPLE
+    .\build.ps1 -ModuleVersion "1.0.0" -RunIntegration
 #>
 param (
     [Parameter(Mandatory)]
-    [string]$ModuleVersion
+    [string]$ModuleVersion,
+
+    [switch]$RunIntegration
 )
 
 if ( $PSVersionTable.PSVersion.Major -ne 5 ) { throw "build and test should be run in PowerShell 5.1" }
@@ -102,12 +113,29 @@ foreach ( $func in $functionsToExport ) {
 
 Write-Host "  Documentation generated in: $($basePath)\docs" -ForegroundColor Green
 
-# tests
-Write-Host "`nRunning unit tests..." -ForegroundColor Cyan
-if ( !(Get-MgContext) ) { Connect-MgGraph -NoWelcome }
-Invoke-Pester -Path (Join-Path $basePath "tests\Core.Tests.ps1")
-Invoke-Pester -Path (Join-Path $basePath "tests\Helpers.Unit.Tests.ps1")
-invoke-pester -Path (Join-Path $basePath "tests\Graph.Integration.Tests.ps1")
+# tests: the offline suite is a gate; a failing test stops the build before the package is created
+Write-Host "`nRunning tests (offline suite)..." -ForegroundColor Cyan
+$testResult = & (Join-Path $basePath "tests\Invoke-Tests.ps1") -PassThru
+$failedTests = $testResult.FailedCount + $testResult.FailedBlocksCount + $testResult.FailedContainersCount
+if ( $failedTests -gt 0 ) { throw "Tests failed ($failedTests). Package not created. Fix the tests (or the code) and build again." }
+Write-Host "  Tests passed: $($testResult.PassedCount)" -ForegroundColor Green
+
+# live tests need a tenant, so they only run on request
+if ( $RunIntegration ) {
+    Write-Host "`nRunning integration tests (live, read-only)..." -ForegroundColor Cyan
+    # no -Scopes: use whatever access the account already has (an explicit scope list forces a consent prompt for exactly those scopes)
+    if ( !(Get-MgContext) ) { Connect-MgGraph -NoWelcome }
+    $liveResult = & (Join-Path $basePath "tests\Invoke-Tests.ps1") -Integration -PassThru
+    $failedLive = $liveResult.FailedCount + $liveResult.FailedBlocksCount + $liveResult.FailedContainersCount
+    if ( $failedLive -gt 0 ) { throw "Integration tests failed ($failedLive). Package not created." }
+}
+else {
+    Write-Host "`nTip: the integration tests (live, read-only) were not run." -ForegroundColor Yellow
+    Write-Host "  Before a release, run them against your tenant:" -ForegroundColor Yellow
+    Write-Host "    Connect-MgGraph        (any account with read access to users, groups, directory and organization)" -ForegroundColor Yellow
+    Write-Host "    .\tests\Invoke-Tests.ps1 -Integration -Output Detailed" -ForegroundColor Yellow
+    Write-Host "  or build with:  .\utils\build.ps1 -ModuleVersion $ModuleVersion -RunIntegration" -ForegroundColor Yellow
+}
 
 # Package (zip architecture: moduleName/moduleVersion/psm1 and psd1)
 $zipPath = Join-Path $basePath "$moduleName.zip"

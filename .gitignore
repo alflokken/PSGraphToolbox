@@ -12,3 +12,5 @@
 *.bak
 *.psd1
 *.psm1
+tests/.build/
+tests/TestResults/
